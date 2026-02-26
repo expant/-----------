@@ -31,6 +31,7 @@ function Process-Jobs {
     foreach ($j in $jobs) {
 
         $result = Receive-Job $j
+        Write-Host $result
 
         if ($result -like "FOUND:*") {
             Write-Host "НАЙДЕН → $($result.Split(':')[1])" -ForegroundColor Green
@@ -87,6 +88,51 @@ foreach ($ip in $ips) {
                     if ($portMatch) {
                         Write-Result $pc $printer.Name $portMatch.HostAddress
                         return "FOUND:$pc"
+                    }
+                }
+
+                # Проверка Canon MFNP портов
+                if ($printer.PortName -like "CNMFNP_*") {
+
+                    foreach ($monitor in $monitors) {
+
+                        $portsKey  = "$monitorsKey\$monitor\Ports"
+                        $portsList = $reg.EnumKey($HKLM, $portsKey)
+
+                        if ($portsList.ReturnValue -ne 0 -or -not $portsList.sNames) {
+                            continue
+                        }
+
+                        if ($portsList.sNames -contains $printer.PortName) {
+
+                            $portKey = "$portsKey\$($printer.PortName)"
+                            Write-Output "DEBUG checking portKey on ${pc}: $portKey"
+
+                            try {
+                                $ipDwordResult = $reg.GetDWORDValue($HKLM, $portKey, "TargetAddress")
+                            }
+                            catch {
+                                Write-Output "DEBUG ERROR reading TargetAddress on ${pc}"
+                                continue
+                            }
+
+                            Write-Output "DEBUG ReturnValue on ${pc}: $($ipDwordResult.ReturnValue)"
+
+                            if ($ipDwordResult.ReturnValue -eq 0) {
+
+                                $ipDword = $ipDwordResult.uValue
+                                $bytes = [BitConverter]::GetBytes($ipDword)
+                                $ipFromRegistry = "$($bytes[0]).$($bytes[1]).$($bytes[2]).$($bytes[3])"
+
+                                Write-Output "DEBUG Canon IP on ${pc}: $ipFromRegistry"
+
+                                if ($ipFromRegistry -eq $printerIP) {
+
+                                    Write-Result $pc $printer.Name $printerIP
+                                    return "FOUND:$pc"
+                                }
+                            }
+                        }
                     }
                 }
 
